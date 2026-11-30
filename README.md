@@ -1,0 +1,47 @@
+# Plasma Theme Studio
+
+Applicazione web per creare temi KDE Plasma 6. Il server, l'interfaccia, le librerie frontend e i template sono incorporati in un unico binario Go. La creazione manuale e lo sfondo predefinito funzionano senza servizi esterni; AI e ricerca sfondi richiedono una connessione Internet.
+
+## Avvio
+
+Con Go 1.22 o successivo:
+
+```sh
+CGO_ENABLED=0 go build -o plasma-theme-studio ./cmd/server
+./plasma-theme-studio
+```
+
+Aprire `http://localhost:8080`. Il server ascolta solo su localhost per impostazione predefinita. Impostare `LISTEN_ADDR` per cambiarlo, ad esempio `LISTEN_ADDR=0.0.0.0:8080`; l'app non include autenticazione, quindi proteggerla prima di esporla in rete.
+
+Per compilare per Debian Linux:
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o plasma-theme-studio-amd64 ./cmd/server
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o plasma-theme-studio-arm64 ./cmd/server
+```
+
+## Servizi opzionali
+
+- `GOOGLE_API_KEY`: abilita Gemini per la generazione da prompt e immagini. In alternativa, inserire la chiave nel file locale `key` nella directory da cui viene avviato il server. Il file non viene incorporato nel binario ed è escluso da Git; limitarne l'accesso con `chmod 600 key`.
+- `OPENAI_API_KEY`: abilita OpenAI o un provider compatibile e ha precedenza su `GOOGLE_API_KEY` e sul file locale.
+- `OPENAI_BASE_URL`: sovrascrive l'endpoint compatibile OpenAI del provider selezionato, inclusa la versione.
+- `OPENAI_MODEL`: sovrascrive il modello predefinito (`gemini-3.1-flash-lite` per Google, `gpt-4o-mini` per OpenAI). Deve supportare output JSON e immagini.
+- `WALLHAVEN_API_KEY`: chiave Wallhaven facoltativa. Le ricerche sono limitate ai risultati SFW.
+
+Senza AI si possono modificare tutti i controlli manualmente. Se non viene caricata o selezionata un'immagine, l'AI propone una ricerca Wallhaven dal prompt e permette di scegliere un riferimento oppure continuare senza. L'immagine caricata e la miniatura Wallhaven selezionata sono inviate al provider AI insieme al prompt per generare il tema e le alternative di palette. Alla rifinitura si possono selezionare le proposte o modificare manualmente colori, opacità e raggio.
+
+Le immagini caricate come riferimento non vengono incluse nel pacchetto. Gli sfondi Wallhaven selezionati vengono scaricati durante la generazione, sono limitati a JPEG/PNG di 20 MiB e devono rispettare le condizioni di utilizzo del rispettivo autore.
+
+La rifinitura cerca raccolte libere su Iconify, jsDelivr e GitHub usando il prompt e le impostazioni del tema; se disponibile, l'AI suggerisce termini di stile modificabili. Le fonti alternative comprendono Lucide, Bootstrap Icons, Heroicons e Font Awesome Free. La ricerca riguarda le icone desktop, non oggetti omonimi come i bicchieri. Selezionare una raccolta per visualizzarla e usare il pulsante di download per preparare solo le icone desktop disponibili. Il pacchetto include le icone preparate, colorate con l'accento scelto, la licenza e l'attribuzione; per quelle mancanti eredita Breeze e hicolor. Sono proposte raccolte con licenze MIT, Apache-2.0 o CC-BY-4.0 verificabili. Le icone preparate sono conservate in memoria fino al riavvio del server. È possibile aggiornare la ricerca dopo le modifiche o mantenere il set di sistema.
+
+## Installazione del tema
+
+Scaricare ed estrarre il `.tar.gz`, quindi eseguire `./install.sh` dalla cartella estratta. Lo script installa i file nell'account corrente usando `XDG_DATA_HOME` (oppure `~/.local/share`) e, quando disponibili, invoca gli strumenti Plasma 6 per applicare tema globale, schema colori e sfondo. Il layout del pannello e l'icona Kickoff selezionata vengono inclusi nel pacchetto globale; Plasma può richiedere il ripristino esplicito del layout per applicarli a un desktop esistente. Se necessario, selezionare stile Plasma e decorazione finestra nelle Impostazioni di sistema. L'anteprima web è indicativa, non un'istanza Plasma reale.
+
+## Test
+
+```sh
+CGO_ENABLED=0 go test ./...
+```
+
+Lo sfondo predefinito proviene da [Unsplash](https://unsplash.com/photos/a-body-of-water-surrounded-by-mountains-6anudmpILw4). Alpine.js, Lucide, Tailwind CSS e DM Sans sono distribuiti localmente nelle risorse frontend.

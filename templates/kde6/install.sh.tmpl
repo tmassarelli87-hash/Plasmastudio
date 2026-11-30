@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+mkdir -p "$data_dir/plasma/look-and-feel/{{.Name}}" "$data_dir/color-schemes" "$data_dir/aurorae/themes/{{.Name}}" "$data_dir/plasma/desktoptheme/{{.Name}}" "$data_dir/wallpapers/{{.Name}}"
+cp -R "look-and-feel/{{.Name}}/." "$data_dir/plasma/look-and-feel/{{.Name}}/"
+cp "color-schemes/{{.Name}}.colors" "$data_dir/color-schemes/"
+cp -R "aurorae/{{.Name}}/." "$data_dir/aurorae/themes/{{.Name}}/"
+cp -R "desktoptheme/{{.Name}}/." "$data_dir/plasma/desktoptheme/{{.Name}}/"
+cp -R "wallpapers/{{.Name}}/." "$data_dir/wallpapers/{{.Name}}/"
+{{if .IconSet}}mkdir -p "$data_dir/icons/{{.Name}}-icons"
+cp -R "icons/{{.Name}}-icons/." "$data_dir/icons/{{.Name}}-icons/"
+{{end}}
+if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
+	plasma-apply-colorscheme "{{.Name}}"
+fi
+if command -v plasma-apply-lookandfeel >/dev/null 2>&1; then
+	plasma-apply-lookandfeel -a "{{.Name}}"
+fi
+{{if .IconSet}}if command -v kwriteconfig6 >/dev/null 2>&1; then
+	kwriteconfig6 --file kdeglobals --group Icons --key Theme "{{.Name}}-icons"
+fi
+{{end}}
+if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+	plasma-apply-wallpaperimage "$data_dir/wallpapers/{{.Name}}/contents/images/1920x1080.{{.WallpaperExt}}"
+fi
+printf '%s\n' 'Installed {{.Name}}. Select its Plasma Style and window decoration in System Settings if needed.'

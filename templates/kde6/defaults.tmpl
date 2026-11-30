@@ -1,0 +1,22 @@
+[General]
+ColorScheme={{.Name}}
+
+[KDE]
+LookAndFeelPackage={{.Name}}
+
+[Wallpaper]
+Image=wallpapers/{{.Name}}/contents/images/1920x1080.{{.WallpaperExt}}
+
+[kdeglobals][General]
+ColorScheme={{.Name}}
+
+{{if .IconSet}}[kdeglobals][Icons]
+Theme={{.Name}}-icons
+{{end}}
+
+[plasmarc][Theme]
+name={{.Name}}
+
+[kwinrc][org.kde.kdecoration2]
+library=org.kde.kwin.aurorae
+theme=__aurorae__svg__{{.Name}}
