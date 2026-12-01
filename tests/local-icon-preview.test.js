@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function makeStudio() {
+function makeStudio(extra = {}) {
   const revoked = [];
   const URL = {createObjectURL: file => `blob:${file.webkitRelativePath}`, revokeObjectURL: url => revoked.push(url)};
-  const context = {URL, setTimeout, clearTimeout};
+  const context = {URL, setTimeout, clearTimeout, AbortSignal, ...extra};
   vm.createContext(context);
   vm.runInContext(fs.readFileSync('web/app.js', 'utf8'), context);
   return {app: context.studio(), revoked};
@@ -34,4 +34,25 @@ test('rejects invalid theme without replacing the existing preview', async () =>
   await app.previewLocalIcons([file('Theme/index.theme', '[Icon Theme]\nDirectories=../unsafe\n'), file('Theme/folder.svg')]);
   assert.match(app.message, /non sono valide/);
   assert.equal(app.previewIconSet, '');
+});
+
+test('selects imported icons only while they are available', async () => {
+  let available = true;
+  const calls = [];
+  const {app} = makeStudio({fetch: async url => { calls.push(url); return {ok: available}; }});
+  app.notify = message => { app.message = message; };
+  const result = {set: {id:'imported-123', imported:true}, icons: {folder:'folder'}};
+  app.showImportedIcons(result);
+  await app.prepareIcons();
+  assert.equal(app.themeConfig.iconSet, result.set.id);
+  assert.equal(calls[0], '/api/import-icons/imported-123/folder');
+  app.useSystemIcons();
+  available = false;
+  await app.previewSet(result.set);
+  assert.equal(app.previewIconSet, '');
+  assert.match(app.message, /non è più disponibile/);
+  app.showImportedIcons(result);
+  await app.prepareIcons();
+  assert.equal(app.themeConfig.iconSet, '');
+  assert.match(app.message, /non è più disponibile/);
 });

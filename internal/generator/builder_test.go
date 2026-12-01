@@ -13,8 +13,50 @@ import (
 	"strings"
 	"testing"
 
+	"theme-studio/internal/icons"
 	"theme-studio/internal/models"
 )
+
+func TestBuildIncludesImportedThemeUnchanged(t *testing.T) {
+	index := "[Icon Theme]\nName=Test\nDirectories=scalable/places\n[scalable/places]\nSize=48\n"
+	svg := `<svg xmlns="http://www.w3.org/2000/svg"><path fill="#123456" d="M0 0"/></svg>`
+	item, err := icons.ImportFiles(map[string][]byte{"Theme/index.theme": []byte(index), "Theme/scalable/places/folder.svg": []byte(svg), "Theme/LICENSE": []byte("example")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	theme := models.DefaultTheme()
+	theme.IconSet = item.ID
+	archive, err := Build(context.Background(), theme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	found := map[string]string{}
+	tr := tar.NewReader(reader)
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(header.Name, "solstice/icons/solstice-icons/") {
+			content, err := io.ReadAll(tr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found[strings.TrimPrefix(header.Name, "solstice/icons/solstice-icons/")] = string(content)
+		}
+	}
+	if found["index.theme"] != index || found["scalable/places/folder.svg"] != svg || found["LICENSE"] != "example" {
+		t.Fatalf("imported theme changed or incomplete: %v", found)
+	}
+}
 
 func TestBuildAndInstall(t *testing.T) {
 	theme := models.DefaultTheme()

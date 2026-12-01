@@ -5,7 +5,7 @@ function studio() {
     wallpaperSource: 'gradient', wallpaperReferenceURL: '', choosingReference: false, serverAIAvailable: false, aiProvider: 'google', aiKey: '', busyAI: false, busySearch: false, busyDownload: false,
     palettes: [], originalPalette: null, selectedPalette: -1, busyPalettes: false,
     iconSets: [], busyIconPreview: false, busyIconDownload: false, iconQuery: '', iconError: '', previewIconSet: '', previewIcons: {}, iconPreviews: {}, iconPreviewErrors: {}, iconPreviewRequests: {},
-    localIconURLs: {},
+    localIconURLs: {}, localIconFiles: [], iconDownloadURL: '',
     kdeIcons: [], kdeQuery: '', kdeActiveQuery: '', kdePage: 0, kdeHasMore: false, kdeError: '', kdeLoading: false, kdeSuggesting: false, kdeSelected: null,
     dragging: false, panelLayout: 'classic', windowMood: 'flat', lightMode: false, detailsOpen: true, editorCollapsed: false, navExpanded: {inspiration:true, details:true, export:true},
     modalOpen: false, message: '', toastTimer: null, time: '', date: '',
@@ -281,6 +281,7 @@ function studio() {
         this.iconSets = this.iconSets.filter(set => set.id !== 'local-preview');
         this.iconSets.unshift({id:'local-preview', name:label, description:'Anteprima della cartella locale', provider:'Locale', license:'', local:true});
         this.iconPreviews['local-preview'] = names;
+        this.localIconFiles = all;
         this.previewIconSet = 'local-preview';
         this.previewIcons = names;
       } catch (error) { this.notify(error.message); }
@@ -318,30 +319,80 @@ function studio() {
     iconURL(set, name) {
       if (set === 'local-preview') return this.localIconURLs[name] || '';
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(set || '') || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name || '')) return '';
+      if (this.iconSets.some(item => item.id === set && item.imported)) return `/api/import-icons/${set}/${name}`;
       if (this.iconSets.some(item => item.id === set && item.bundled)) return `/icon-sets/${set}/${name}.svg`;
       return `/api/icon-sets/${set}/icons/${name}`;
+    },
+    isFullColorIcon(set) {
+      return set === 'local-preview' || this.iconSets.some(item => item.id === set && item.imported);
     },
     iconStyle(set, name) {
       const path = this.iconURL(set, name);
       if (!path) return {};
       const url = `url('${path}')`;
-      if (set === 'local-preview') return {backgroundImage:url, backgroundColor:'transparent'};
+      if (this.isFullColorIcon(set)) return {backgroundImage:url, backgroundColor:'transparent'};
       return {maskImage:url, webkitMaskImage:url, backgroundColor:this.themeConfig.accent};
     },
     async previewSet(set) {
       this.busyIconPreview = true;
       try {
         const icons = await this.ensureIconPreview(set);
+        if (set.imported) await this.checkImportedIcons(set.id, icons);
         this.previewIconSet = set.id;
         this.previewIcons = icons;
-      } catch (_) { this.notify('Anteprima non disponibile. Controlla la connessione e riprova.'); }
+      } catch (error) { this.notify(error.message || 'Anteprima non disponibile. Controlla la connessione e riprova.'); }
       finally { this.busyIconPreview = false; }
+    },
+    async checkImportedIcons(id, icons) {
+      const key = Object.keys(icons)[0];
+      if (!key) throw new Error('Il set importato non contiene anteprime.');
+      const response = await fetch(this.iconURL(id, icons[key]), {signal:AbortSignal.timeout(10000)});
+      if (!response.ok) throw new Error('Il set importato non è più disponibile. Importalo di nuovo.');
+    },
+    showImportedIcons(result) {
+      this.iconSets.unshift(result.set);
+      this.iconPreviews[result.set.id] = result.icons;
+      this.previewIconSet = result.set.id;
+      this.previewIcons = result.icons;
+    },
+    async importIconURL() {
+      if (!this.iconDownloadURL.trim()) { this.notify('Inserisci il link diretto al pacchetto.'); return; }
+      this.busyIconDownload = true;
+      try {
+        const result = await this.request('/api/import-icons/url', {method:'POST', signal:AbortSignal.timeout(85000), headers:{'Content-Type':'application/json'}, body:JSON.stringify({url:this.iconDownloadURL.trim()})});
+        this.showImportedIcons(result);
+        this.iconDownloadURL = '';
+        this.notify('Pacchetto verificato. Controlla l’anteprima e scegli Usa questo set.');
+      } catch (error) { this.notify(error.name === 'TimeoutError' ? 'Download scaduto. Riprova.' : error.message); }
+      finally { this.busyIconDownload = false; }
     },
     async prepareIcons() {
       if (!this.previewIconSet) return;
       const id = this.previewIconSet;
       const set = this.iconSets.find(item => item.id === id);
-      if (set?.local) { this.notify('La cartella è disponibile solo per l’anteprima.'); return; }
+      if (set?.imported) {
+        this.busyIconDownload = true;
+        try {
+          await this.checkImportedIcons(id, this.previewIcons);
+          this.themeConfig.iconSet = id;
+          this.notify('Set incluso nel pacchetto.');
+        } catch (error) { this.notify(error.message); }
+        finally { this.busyIconDownload = false; }
+        return;
+      }
+      if (set?.local) {
+        this.busyIconDownload = true;
+        try {
+          const form = new FormData();
+          for (const file of this.localIconFiles) form.append('files', file, file.webkitRelativePath);
+          const result = await this.request('/api/import-icons/folder', {method:'POST', body:form, signal:AbortSignal.timeout(85000)});
+          this.showImportedIcons(result);
+          this.themeConfig.iconSet = result.set.id;
+          this.notify('Cartella verificata e pronta per il pacchetto.');
+        } catch (error) { this.notify(error.name === 'TimeoutError' ? 'Caricamento scaduto. Riprova.' : error.message); }
+        finally { this.busyIconDownload = false; }
+        return;
+      }
       if (set?.bundled) { this.themeConfig.iconSet = id; this.notify('Set incluso nel pacchetto.'); return; }
       this.busyIconDownload = true;
       try {

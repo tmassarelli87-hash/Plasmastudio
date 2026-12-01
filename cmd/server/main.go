@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"strconv"
@@ -45,6 +46,9 @@ func main() {
 	mux.HandleFunc("POST /api/icon-sets/{id}/prepare", prepareIconSet)
 	mux.HandleFunc("GET /api/kde-icons", searchKDEIcons)
 	mux.HandleFunc("POST /api/kde-icons/suggest", suggestKDEIconTerms)
+	mux.HandleFunc("POST /api/import-icons/url", importIconURL)
+	mux.HandleFunc("POST /api/import-icons/folder", importIconFolder)
+	mux.HandleFunc("GET /api/import-icons/{id}/{key}", importedIconPreview)
 	mux.HandleFunc("GET /api/wallpapers", searchWallpapers)
 	mux.HandleFunc("POST /api/generate", generate)
 	mux.Handle("/", http.FileServer(http.FS(web)))
@@ -275,6 +279,119 @@ func prepareIconSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"set": result.Set, "count": len(result.SVG), "icons": result.Names})
+}
+
+func importedResponse(w http.ResponseWriter, item icons.Imported) {
+	names := make(map[string]string)
+	for key := range item.Preview {
+		names[key] = key
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"set":   map[string]any{"id": item.ID, "name": item.Name, "description": "Tema importato", "provider": "Importato", "imported": true},
+		"icons": names,
+	})
+}
+
+var importSlot = make(chan struct{}, 1)
+
+func reserveImport(w http.ResponseWriter) bool {
+	select {
+	case importSlot <- struct{}{}:
+		return true
+	default:
+		fail(w, http.StatusTooManyRequests, "Another icon import is in progress")
+		return false
+	}
+}
+
+func importIconURL(w http.ResponseWriter, r *http.Request) {
+	if !reserveImport(w) {
+		return
+	}
+	defer func() { <-importSlot }()
+	var request struct {
+		URL string `json:"url"`
+	}
+	if err := decode(w, r, &request, 16<<10); err != nil {
+		fail(w, http.StatusBadRequest, "Invalid icon download URL")
+		return
+	}
+	item, err := icons.DownloadImport(r.Context(), request.URL)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	importedResponse(w, item)
+}
+
+func importIconFolder(w http.ResponseWriter, r *http.Request) {
+	if !reserveImport(w) {
+		return
+	}
+	defer func() { <-importSlot }()
+	r.Body = http.MaxBytesReader(w, r.Body, icons.MaxImportBytes)
+	reader, err := r.MultipartReader()
+	if err != nil {
+		fail(w, http.StatusBadRequest, "Invalid folder upload")
+		return
+	}
+	files := make(map[string][]byte)
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			fail(w, http.StatusBadRequest, "Cannot read folder upload or upload exceeds 64 MiB")
+			return
+		}
+		_, params, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+		name := params["filename"]
+		if err != nil || part.FormName() != "files" || name == "" || len(files) >= 30000 {
+			_ = part.Close()
+			fail(w, http.StatusBadRequest, "Invalid folder entry")
+			return
+		}
+		content, err := io.ReadAll(part)
+		_ = part.Close()
+		if err != nil {
+			fail(w, http.StatusBadRequest, "Cannot read folder entry or upload exceeds 64 MiB")
+			return
+		}
+		if _, exists := files[name]; exists {
+			fail(w, http.StatusBadRequest, "Duplicate folder entry")
+			return
+		}
+		files[name] = content
+	}
+	item, err := icons.ImportFiles(files)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	importedResponse(w, item)
+}
+
+func importedIconPreview(w http.ResponseWriter, r *http.Request) {
+	item, ok := icons.ImportedSet(r.PathValue("id"))
+	if !ok {
+		fail(w, http.StatusNotFound, "Imported icon theme is no longer available")
+		return
+	}
+	name, ok := item.Preview[r.PathValue("key")]
+	if !ok {
+		fail(w, http.StatusNotFound, "Icon preview is unavailable")
+		return
+	}
+	if strings.HasSuffix(name, ".png") {
+		w.Header().Set("Content-Type", "image/png")
+	} else {
+		w.Header().Set("Content-Type", "image/svg+xml")
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	_, _ = w.Write(item.Files[name])
 }
 
 func searchKDEIcons(w http.ResponseWriter, r *http.Request) {

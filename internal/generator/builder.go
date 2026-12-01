@@ -74,7 +74,8 @@ func Build(ctx context.Context, theme models.ThemeConfig) ([]byte, error) {
 		"desktoptheme/" + theme.Name + "/colors":                                             "colors.tmpl",
 		"desktoptheme/" + theme.Name + "/widgets/panel-background.svg":                       "panel.svg.tmpl",
 	}
-	if theme.IconSet != "" {
+	imported, importedReady := icons.ImportedSet(theme.IconSet)
+	if theme.IconSet != "" && !importedReady {
 		files["icons/"+theme.Name+"-icons/index.theme"] = "icons-index.tmpl"
 	}
 	wallpaperPath := "wallpapers/" + theme.Name + "/contents/images/1920x1080." + data.WallpaperExt
@@ -132,7 +133,13 @@ func Build(ctx context.Context, theme models.ThemeConfig) ([]byte, error) {
 			return nil, fmt.Errorf("write archive entry %s: %w", destination, err)
 		}
 	}
-	if theme.IconSet != "" {
+	if importedReady {
+		for name, content := range imported.Files {
+			if err := write("icons/"+theme.Name+"-icons/"+name, content, 0644); err != nil {
+				return nil, fmt.Errorf("write imported icon theme: %w", err)
+			}
+		}
+	} else if theme.IconSet != "" {
 		iconDirectory := "icons/" + theme.Name + "-icons/"
 		remote, ready := icons.Cached(theme.IconSet)
 		_, bundled := icons.Lookup(theme.IconSet)

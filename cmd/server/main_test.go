@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +11,39 @@ import (
 
 	"theme-studio/internal/ai"
 )
+
+func TestImportIconFolder(t *testing.T) {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for name, content := range map[string]string{
+		"Theme/index.theme":                "[Icon Theme]\nName=Test\nDirectories=scalable/places\n[scalable/places]\nSize=48\n",
+		"Theme/scalable/places/folder.svg": `<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>`,
+	} {
+		part, err := writer.CreateFormFile("files", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/import-icons/folder", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	response := httptest.NewRecorder()
+	importIconFolder(response, req)
+	var result struct {
+		Set struct {
+			ID string `json:"id"`
+		} `json:"set"`
+		Icons map[string]string `json:"icons"`
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.Set.ID == "" || result.Icons["folder"] != "folder" {
+		t.Fatalf("unexpected import: %d %s", response.Code, response.Body.String())
+	}
+}
 
 func TestAICredentialsMiddleware(t *testing.T) {
 	handler := aiCredentials(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
