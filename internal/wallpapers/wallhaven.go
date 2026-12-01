@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -25,33 +26,48 @@ type Wallpaper struct {
 	} `json:"thumbs"`
 }
 
-func Search(ctx context.Context, query string) ([]Wallpaper, error) {
-	params := url.Values{"q": {query}, "purity": {"100"}, "sorting": {"relevance"}, "atleast": {"1920x1080"}}
+type SearchResult struct {
+	Wallpapers  []Wallpaper `json:"wallpapers"`
+	CurrentPage int         `json:"currentPage"`
+	LastPage    int         `json:"lastPage"`
+}
+
+var searchClient = &http.Client{Timeout: 20 * time.Second}
+
+func Search(ctx context.Context, query string, page int) (SearchResult, error) {
+	if page < 1 {
+		return SearchResult{}, fmt.Errorf("invalid wallpaper page")
+	}
+	params := url.Values{"q": {query}, "page": {strconv.Itoa(page)}, "purity": {"100"}, "sorting": {"relevance"}, "atleast": {"1920x1080"}}
 	if key := os.Getenv("WALLHAVEN_API_KEY"); key != "" {
 		params.Set("apikey", key)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://wallhaven.cc/api/v1/search?"+params.Encode(), nil)
 	if err != nil {
-		return nil, fmt.Errorf("create wallpaper request: %w", err)
+		return SearchResult{}, fmt.Errorf("create wallpaper request: %w", err)
 	}
-	resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+	resp, err := searchClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("search wallpapers: %w", err)
+		return SearchResult{}, fmt.Errorf("search wallpapers: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Wallhaven returned HTTP %d", resp.StatusCode)
+		return SearchResult{}, fmt.Errorf("Wallhaven returned HTTP %d", resp.StatusCode)
 	}
 	var result struct {
 		Data []Wallpaper `json:"data"`
+		Meta struct {
+			CurrentPage int `json:"current_page"`
+			LastPage    int `json:"last_page"`
+		} `json:"meta"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decode wallpapers: %w", err)
+		return SearchResult{}, fmt.Errorf("decode wallpapers: %w", err)
 	}
-	if len(result.Data) > 18 {
-		result.Data = result.Data[:18]
+	if result.Meta.CurrentPage != page || result.Meta.LastPage < 0 {
+		return SearchResult{}, fmt.Errorf("invalid Wallhaven pagination")
 	}
-	return result.Data, nil
+	return SearchResult{Wallpapers: result.Data, CurrentPage: result.Meta.CurrentPage, LastPage: result.Meta.LastPage}, nil
 }
 
 func ReferenceImage(ctx context.Context, address string) (string, error) {

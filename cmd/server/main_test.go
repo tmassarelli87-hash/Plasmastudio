@@ -58,10 +58,22 @@ func TestInspirationRejectsUnsafeReference(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		response := httptest.NewRecorder()
 		suggest(response, httptest.NewRequest(http.MethodPost, "/api/suggest", strings.NewReader(string(body))))
 		if response.Code != http.StatusBadRequest {
 			t.Errorf("status = %d for unsafe reference %q", response.Code, address)
+		}
+	}
+
+}
+
+func TestWallpaperSearchRejectsInvalidPage(t *testing.T) {
+	for _, page := range []string{"0", "-1", "abc", "999999999999999999999999"} {
+		response := httptest.NewRecorder()
+		searchWallpapers(response, httptest.NewRequest(http.MethodGet, "/api/wallpapers?q=mountains&page="+page, nil))
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("page %q: status %d", page, response.Code)
 		}
 	}
 }

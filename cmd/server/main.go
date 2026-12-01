@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,6 +43,8 @@ func main() {
 	mux.HandleFunc("GET /api/icon-sets/{id}/preview", previewIconSet)
 	mux.HandleFunc("GET /api/icon-sets/{id}/icons/{name}", previewIconSVG)
 	mux.HandleFunc("POST /api/icon-sets/{id}/prepare", prepareIconSet)
+	mux.HandleFunc("GET /api/kde-icons", searchKDEIcons)
+	mux.HandleFunc("POST /api/kde-icons/suggest", suggestKDEIconTerms)
 	mux.HandleFunc("GET /api/wallpapers", searchWallpapers)
 	mux.HandleFunc("POST /api/generate", generate)
 	mux.Handle("/", http.FileServer(http.FS(web)))
@@ -180,12 +183,12 @@ func findReferences(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	results, err := wallpapers.Search(r.Context(), query)
+	results, err := wallpapers.Search(r.Context(), query, 1)
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"query": query, "wallpapers": results})
+	writeJSON(w, http.StatusOK, map[string]any{"query": query, "wallpapers": results.Wallpapers, "currentPage": results.CurrentPage, "lastPage": results.LastPage})
 }
 
 func recommendIcons(w http.ResponseWriter, r *http.Request) {
@@ -274,13 +277,66 @@ func prepareIconSet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"set": result.Set, "count": len(result.SVG), "icons": result.Names})
 }
 
+func searchKDEIcons(w http.ResponseWriter, r *http.Request) {
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len(query) > 160 {
+		fail(w, http.StatusBadRequest, "Search terms must be at most 160 characters")
+		return
+	}
+	page := 1
+	if value := r.URL.Query().Get("page"); value != "" {
+		var err error
+		page, err = strconv.Atoi(value)
+		if err != nil || page < 1 || page > 100 {
+			fail(w, http.StatusBadRequest, "Invalid KDE Store page")
+			return
+		}
+	}
+	result, err := icons.SearchStore(r.Context(), query, page)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func suggestKDEIconTerms(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Prompt string             `json:"prompt"`
+		Theme  models.ThemeConfig `json:"theme"`
+	}
+	if err := decode(w, r, &request, 16<<10); err != nil || len(strings.TrimSpace(request.Prompt)) == 0 || len(request.Prompt) > 4000 {
+		fail(w, http.StatusBadRequest, "Enter a prompt of up to 4000 characters")
+		return
+	}
+	if err := request.Theme.Validate(); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	query, err := ai.StoreIconTerms(r.Context(), request.Prompt, request.Theme)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"query": query})
+}
+
 func searchWallpapers(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	if len(query) == 0 || len(query) > 200 {
 		fail(w, http.StatusBadRequest, "Enter a search term of up to 200 characters")
 		return
 	}
-	results, err := wallpapers.Search(r.Context(), query)
+	page := 1
+	if value := r.URL.Query().Get("page"); value != "" {
+		var err error
+		page, err = strconv.Atoi(value)
+		if err != nil || page < 1 {
+			fail(w, http.StatusBadRequest, "Invalid wallpaper page")
+			return
+		}
+	}
+	results, err := wallpapers.Search(r.Context(), query, page)
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return

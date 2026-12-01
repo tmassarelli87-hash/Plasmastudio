@@ -233,6 +233,21 @@ func SearchTerms(ctx context.Context, prompt string) (string, error) {
 	return query, nil
 }
 
+func StoreIconTerms(ctx context.Context, prompt string, theme models.ThemeConfig) (string, error) {
+	var result struct {
+		Query string `json:"query"`
+	}
+	style := fmt.Sprintf("background %s, accent %s, panel %s", theme.Background, theme.Accent, theme.PanelPosition)
+	if err := complete(ctx, "Suggest one short English keyword to search the names of KDE icon themes, based on the user's idea. Return only a JSON object with the field query. Do not invent a theme name.", prompt+"\n"+style, nil, &result); err != nil {
+		return "", err
+	}
+	query := strings.TrimSpace(result.Query)
+	if len(query) == 0 || len(query) > 160 {
+		return "", fmt.Errorf("invalid KDE icon search query")
+	}
+	return query, nil
+}
+
 type IconRecommendation struct {
 	icons.Set
 	Reason string `json:"reason"`

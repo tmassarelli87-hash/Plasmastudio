@@ -30,11 +30,13 @@ Nell'interfaccia si può selezionare Google Gemini o Anthropic Claude e inserire
 - `OPENAI_MODEL`: sovrascrive il modello predefinito (`gemini-3.1-flash-lite` per Google, `gpt-4o-mini` per OpenAI). Deve supportare output JSON e immagini.
 - `WALLHAVEN_API_KEY`: chiave Wallhaven facoltativa. Le ricerche sono limitate ai risultati SFW.
 
-Senza AI si possono modificare tutti i controlli manualmente. Se non viene caricata o selezionata un'immagine, l'AI propone una ricerca Wallhaven dal prompt e permette di scegliere un riferimento oppure continuare senza. L'immagine caricata e la miniatura Wallhaven selezionata sono inviate al provider AI insieme al prompt per generare il tema e le alternative di palette. Alla rifinitura si possono selezionare le proposte o modificare manualmente colori, opacità e raggio.
+Senza AI si possono modificare tutti i controlli manualmente. Se non viene caricata o selezionata un'immagine, l'AI propone una ricerca Wallhaven dal prompt e permette di scegliere un riferimento oppure continuare senza. In fondo ai risultati Wallhaven si possono caricare altre pagine mantenendo la selezione e gli sfondi già trovati. L'immagine caricata e la miniatura Wallhaven selezionata sono inviate al provider AI insieme al prompt per generare il tema e le alternative di palette. Alla rifinitura si possono selezionare le proposte o modificare manualmente colori, opacità e raggio.
 
 Le immagini caricate come riferimento non vengono incluse nel pacchetto. Gli sfondi Wallhaven selezionati vengono scaricati durante la generazione, sono limitati a JPEG/PNG di 20 MiB e devono rispettare le condizioni di utilizzo del rispettivo autore.
 
 La rifinitura offre un catalogo di raccolte filtrabile per nome o stile, con anteprima sul desktop. Material Design, Tabler e Phosphor sono inclusi; Lucide, Bootstrap Icons, Heroicons e Font Awesome Free richiedono una connessione a jsDelivr o GitHub per l'anteprima e il download. Selezionare una raccolta e confermarla per includere le icone desktop disponibili nel pacchetto. Il pacchetto comprende le icone colorate con l'accento scelto, la licenza e l'attribuzione; per quelle mancanti suggerisce Breeze Dark per sfondi scuri e Breeze per quelli chiari, con scelta manuale e fallback hicolor. Installare i temi Breeze sul sistema. Sono proposte raccolte con licenze MIT, Apache-2.0 o CC-BY-4.0. Le raccolte scaricate restano in memoria fino al riavvio del server; in alternativa si può mantenere il set di sistema.
+
+La sezione KDE Store mostra le anteprime pubblicate dagli autori e cerca i temi per nome; il pulsante AI può suggerire un termine di ricerca a partire dalla descrizione del tema. Aprire la pagina del tema per scaricarlo e installarlo personalmente nelle impostazioni di Plasma, verificando le condizioni dell'autore. I temi KDE Store non sono inclusi nell'archivio generato e non è disponibile l'importazione tramite link.
 
 ## Installazione del tema
 

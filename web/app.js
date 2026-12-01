@@ -1,10 +1,11 @@
 function studio() {
   return {
     themeConfig: {name:'solstice',displayName:'Solstice',background:'#151a1e',foreground:'#f4f3ec',accent:'#d8f36a',surface:'#252d30',muted:'#a4b0ab',opacity:90,radius:12,panelPosition:'bottom',wallpaperUrl:'',iconSet:'',menuIcon:''},
-    step: 1, highestStep: 1, prompt: '', image: null, imagePreview: '', wallpapers: [], wallpaperQuery: '',
+    step: 1, highestStep: 1, prompt: '', image: null, imagePreview: '', wallpapers: [], wallpaperQuery: '', wallpaperActiveQuery: '', wallpaperPage: 0, wallpaperLastPage: 0,
     wallpaperSource: 'gradient', wallpaperReferenceURL: '', choosingReference: false, serverAIAvailable: false, aiProvider: 'google', aiKey: '', busyAI: false, busySearch: false, busyDownload: false,
     palettes: [], originalPalette: null, selectedPalette: -1, busyPalettes: false,
     iconSets: [], busyIconPreview: false, busyIconDownload: false, iconQuery: '', iconError: '', previewIconSet: '', previewIcons: {}, iconPreviews: {}, iconPreviewErrors: {}, iconPreviewRequests: {},
+    kdeIcons: [], kdeQuery: '', kdeActiveQuery: '', kdePage: 0, kdeHasMore: false, kdeError: '', kdeLoading: false, kdeSuggesting: false, kdeSelected: null,
     dragging: false, panelLayout: 'classic', windowMood: 'flat', lightMode: false, detailsOpen: true, editorCollapsed: false, navExpanded: {inspiration:true, details:true, export:true},
     modalOpen: false, message: '', toastTimer: null, time: '', date: '',
     windows: {dolphin: true, konsole: true}, maximized: '',
@@ -36,7 +37,7 @@ function studio() {
     get aiAvailable() { return this.serverAIAvailable || !!this.aiKey.trim(); },
     async request(url, options = {}) {
       const headers = new Headers(options.headers || {});
-      if (this.aiKey.trim() && ['/api/suggest', '/api/palettes', '/api/references'].includes(url)) {
+      if (this.aiKey.trim() && ['/api/suggest', '/api/palettes', '/api/references', '/api/kde-icons/suggest'].includes(url)) {
         headers.set('X-AI-Provider', this.aiProvider);
         headers.set('X-AI-Key', this.aiKey.trim());
       }
@@ -88,11 +89,25 @@ function studio() {
     inspiration() {
       return {prompt: this.prompt.trim() || 'Crea un tema KDE ispirato all’immagine di riferimento.', images: this.image ? [{dataUrl:this.image.dataUrl}] : [], referenceUrl: this.wallpaperReferenceURL};
     },
-    async search() {
-      if (!this.wallpaperQuery.trim()) { this.notify('Inserisci un termine di ricerca.'); return; }
+    async search(loadMore = false) {
+      if (this.busySearch) return;
+      const query = loadMore ? this.wallpaperActiveQuery : this.wallpaperQuery.trim();
+      if (!query) { this.notify('Inserisci un termine di ricerca.'); return; }
+      if (loadMore && this.wallpaperPage >= this.wallpaperLastPage) return;
+      const page = loadMore ? this.wallpaperPage + 1 : 1;
       this.busySearch = true;
       try {
-        this.wallpapers = await this.request('/api/wallpapers?q=' + encodeURIComponent(this.wallpaperQuery.trim())) || [];
+        const result = await this.request('/api/wallpapers?q=' + encodeURIComponent(query) + '&page=' + page);
+        const existing = new Set(loadMore ? this.wallpapers.map(wallpaper => wallpaper.id) : []);
+        const found = (result.wallpapers || []).filter(wallpaper => {
+          if (existing.has(wallpaper.id)) return false;
+          existing.add(wallpaper.id);
+          return true;
+        });
+        this.wallpapers = loadMore ? [...this.wallpapers, ...found] : found;
+        this.wallpaperActiveQuery = query;
+        this.wallpaperPage = result.currentPage;
+        this.wallpaperLastPage = result.lastPage;
         if (!this.wallpapers.length) this.notify('Nessuno sfondo trovato. Prova un’altra ricerca.');
       } catch (error) { this.notify(error.message); } finally { this.busySearch = false; }
     },
@@ -108,6 +123,9 @@ function studio() {
             const result = await this.request('/api/references', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({prompt:this.prompt.trim()})});
             this.wallpaperQuery = result.query;
             this.wallpapers = result.wallpapers || [];
+            this.wallpaperActiveQuery = result.query;
+            this.wallpaperPage = result.currentPage;
+            this.wallpaperLastPage = result.lastPage;
             if (!this.wallpapers.length) this.notify('Nessun riferimento trovato. Modifica la ricerca o continua senza immagine.');
           } finally { this.busySearch = false; }
           return;
@@ -152,6 +170,7 @@ function studio() {
       this.highestStep = 3;
       if (!this.palettes.length && this.aiAvailable && !this.busyPalettes) this.generatePalettes();
       this.loadIconPreviews();
+      if (!this.kdePage && !this.kdeLoading && !this.kdeError) this.searchKDEIcons();
       this.$nextTick(() => lucide.createIcons());
     },
     goToSection(targetStep, selector) {
@@ -170,6 +189,41 @@ function studio() {
         const text = [set.id, set.name, set.description, set.provider, set.keywords, set.license].join(' ').toLowerCase();
         return words.every(word => text.includes(word));
       });
+    },
+    async searchKDEIcons(more = false) {
+      if (this.kdeLoading || this.kdeSuggesting) return;
+      if (more && !this.kdeHasMore) return;
+      const query = more ? this.kdeActiveQuery : this.kdeQuery.trim();
+      const page = more ? this.kdePage + 1 : 1;
+      this.kdeLoading = true;
+      this.kdeError = '';
+      try {
+        const result = await this.request('/api/kde-icons?q=' + encodeURIComponent(query) + '&page=' + page, {signal:AbortSignal.timeout(25000)});
+        const ids = new Set(more ? this.kdeIcons.map(item => item.id) : []);
+        const items = result.items.filter(item => {
+          if (ids.has(item.id)) return false;
+          ids.add(item.id);
+          return true;
+        });
+        this.kdeIcons = more ? [...this.kdeIcons, ...items] : items;
+        this.kdePage = result.page;
+        this.kdeHasMore = result.hasMore;
+        this.kdeActiveQuery = query;
+      } catch (error) {
+        this.kdeError = error.name === 'TimeoutError' ? 'KDE Store non risponde. Riprova.' : error.message;
+      } finally { this.kdeLoading = false; }
+    },
+    async suggestKDEIcons() {
+      if (!this.aiAvailable) { this.notify('Configura l’AI per suggerire una ricerca.'); return; }
+      if (!this.prompt.trim()) { this.notify('Descrivi prima il tema nella sezione ispirazione.'); return; }
+      this.kdeSuggesting = true;
+      this.kdeError = '';
+      try {
+        const result = await this.request('/api/kde-icons/suggest', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({prompt:this.prompt.trim(), theme:this.themeConfig})});
+        this.kdeQuery = result.query;
+      } catch (error) { this.kdeError = error.message; }
+      finally { this.kdeSuggesting = false; }
+      if (!this.kdeError) await this.searchKDEIcons();
     },
     async loadIconPreviews() {
       const queue = this.iconSets.filter(set => !this.iconPreviews[set.id] && !this.iconPreviewErrors[set.id]);
