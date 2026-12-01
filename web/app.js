@@ -4,7 +4,7 @@ function studio() {
     step: 1, highestStep: 1, prompt: '', image: null, imagePreview: '', wallpapers: [], wallpaperQuery: '',
     wallpaperSource: 'gradient', wallpaperReferenceURL: '', choosingReference: false, serverAIAvailable: false, aiProvider: 'google', aiKey: '', busyAI: false, busySearch: false, busyDownload: false,
     palettes: [], originalPalette: null, selectedPalette: -1, busyPalettes: false,
-    iconSets: [], busyIcons: false, busyIconPreview: false, busyIconDownload: false, iconSuggestionSignature: '', iconQuery: '', iconEffectiveQuery: '', iconError: '', previewIconSet: '', previewIcons: {}, iconPreviews: {}, iconPreviewErrors: {}, iconPreviewVersion: 0, iconObserver: null,
+    iconSets: [], busyIconPreview: false, busyIconDownload: false, iconQuery: '', iconError: '', previewIconSet: '', previewIcons: {}, iconPreviews: {}, iconPreviewErrors: {}, iconPreviewRequests: {},
     dragging: false, panelLayout: 'classic', windowMood: 'flat', lightMode: false, detailsOpen: true, editorCollapsed: false, navExpanded: {inspiration:true, details:true, export:true},
     modalOpen: false, message: '', toastTimer: null, time: '', date: '',
     windows: {dolphin: true, konsole: true}, maximized: '',
@@ -20,7 +20,7 @@ function studio() {
         this.themeConfig.iconFallback = this.themeConfig.iconFallback || '';
         this.panelLayout = this.themeConfig.panelPosition === 'top' ? 'top' : 'classic';
       } catch (error) { this.notify(error.message); }
-      try { this.iconSets = await this.request('/api/icon-sets'); } catch (error) { this.notify(error.message); }
+      try { this.iconSets = await this.request('/api/icon-sets'); } catch (error) { this.iconError = error.message; }
       this.$nextTick(() => lucide.createIcons());
     },
     updateClock() {
@@ -36,7 +36,7 @@ function studio() {
     get aiAvailable() { return this.serverAIAvailable || !!this.aiKey.trim(); },
     async request(url, options = {}) {
       const headers = new Headers(options.headers || {});
-      if (this.aiKey.trim() && ['/api/suggest', '/api/palettes', '/api/references', '/api/icon-sets/search'].includes(url)) {
+      if (this.aiKey.trim() && ['/api/suggest', '/api/palettes', '/api/references'].includes(url)) {
         headers.set('X-AI-Provider', this.aiProvider);
         headers.set('X-AI-Key', this.aiKey.trim());
       }
@@ -120,7 +120,6 @@ function studio() {
         this.palettes = [];
         this.originalPalette = null;
         this.selectedPalette = -1;
-        this.iconSuggestionSignature = '';
         this.choosingReference = false;
         this.panelLayout = proposal.panelPosition === 'top' ? 'top' : 'classic';
         this.lightMode = false;
@@ -152,7 +151,7 @@ function studio() {
       this.step = 3;
       this.highestStep = 3;
       if (!this.palettes.length && this.aiAvailable && !this.busyPalettes) this.generatePalettes();
-      if (!this.iconSuggestionSignature && !this.busyIcons) this.recommendIcons();
+      this.loadIconPreviews();
       this.$nextTick(() => lucide.createIcons());
     },
     goToSection(targetStep, selector) {
@@ -165,70 +164,45 @@ function studio() {
         if (target) target.scrollIntoView({behavior:'smooth', block:'start'});
       }));
     },
-    iconSignature() {
-      const {background, surface, foreground, accent, muted, opacity, radius, panelPosition} = this.themeConfig;
-      return JSON.stringify([this.prompt.trim(), background, surface, foreground, accent, muted, opacity, radius, panelPosition, this.panelLayout, this.windowMood]);
-    },
-    async recommendIcons(useCustomQuery = false) {
-      if (useCustomQuery && !this.iconQuery.trim()) { this.notify('Inserisci almeno una parola per la ricerca.'); return; }
-      const signature = this.iconSignature();
-      this.busyIcons = true;
-      this.iconError = '';
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 28000);
-      try {
-        const prompt = this.inspiration().prompt + `\nStile pannello: ${this.panelLayout}; finestre: ${this.windowMood}.`;
-        const payload = {prompt, theme:this.themeConfig};
-        if (useCustomQuery) payload.query = this.iconQuery.trim();
-        const result = await this.request('/api/icon-sets/search', {method:'POST', signal:controller.signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
-        this.iconSets = result.sets || [];
-        this.iconQuery = result.query;
-        this.iconEffectiveQuery = result.effectiveQuery || '';
-        this.iconSuggestionSignature = signature;
-        this.loadIconPreviews(this.iconSets);
-        if (!this.iconSets.length) this.iconError = 'Nessun set compatibile trovato. Riprova con un altro prompt.';
-      } catch (error) {
-        this.iconError = error.name === 'AbortError' ? 'La ricerca ha impiegato troppo tempo. Riprova.' : error.message;
-        this.notify(this.iconError);
-      } finally { clearTimeout(timer); this.busyIcons = false; }
-    },
-    loadIconPreviews(sets) {
-      const version = ++this.iconPreviewVersion;
-      if (this.iconObserver) this.iconObserver.disconnect();
-      this.iconPreviews = {};
-      this.iconPreviewErrors = {};
-      for (const set of sets) if (set.previewIcons) this.iconPreviews[set.id] = set.previewIcons;
-      const queue = [];
-      let running = false;
-      const worker = async () => {
-        if (running) return;
-        running = true;
-        while (queue.length && version === this.iconPreviewVersion) {
-          const set = queue.shift();
-          try {
-            const result = await this.request('/api/icon-sets/' + encodeURIComponent(set.id) + '/preview', {signal:AbortSignal.timeout(18000)});
-            if (version === this.iconPreviewVersion) this.iconPreviews[set.id] = result.icons;
-          } catch (_) { if (version === this.iconPreviewVersion) this.iconPreviewErrors[set.id] = true; }
-        }
-        running = false;
-      };
-      this.$nextTick(() => {
-        if (version !== this.iconPreviewVersion) return;
-        const observer = new IntersectionObserver(entries => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
-            observer.unobserve(entry.target);
-            const set = sets.find(item => item.id === entry.target.dataset.iconSet);
-            if (set && !this.iconPreviews[set.id]) queue.push(set);
-          }
-          worker();
-        }, {root:document.querySelector('.icon-options'), rootMargin:'80px'});
-        this.iconObserver = observer;
-        document.querySelectorAll('.icon-option-wrap[data-icon-set]').forEach(element => observer.observe(element));
+    get filteredIconSets() {
+      const words = this.iconQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      return this.iconSets.filter(set => {
+        const text = [set.id, set.name, set.description, set.provider, set.keywords, set.license].join(' ').toLowerCase();
+        return words.every(word => text.includes(word));
       });
+    },
+    async loadIconPreviews() {
+      const queue = this.iconSets.filter(set => !this.iconPreviews[set.id] && !this.iconPreviewErrors[set.id]);
+      const worker = async () => {
+        while (queue.length) {
+          const set = queue.shift();
+          try { await this.ensureIconPreview(set); } catch (_) {}
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+    },
+    async ensureIconPreview(set) {
+      if (this.iconPreviews[set.id]) return this.iconPreviews[set.id];
+      if (this.iconPreviewRequests[set.id]) return this.iconPreviewRequests[set.id];
+      const request = (async () => {
+        const icons = set.bundled ? Object.fromEntries(['folder','home','browser','terminal','menu'].map(key => [key, key])) :
+          (await this.request('/api/icon-sets/' + encodeURIComponent(set.id) + '/preview', {signal:AbortSignal.timeout(18000)})).icons;
+        await Promise.all(['folder','browser','terminal','menu'].map(async key => {
+          const response = await fetch(this.iconURL(set.id, icons[key]), {signal:AbortSignal.timeout(18000)});
+          if (!response.ok) throw new Error('Anteprima non disponibile.');
+        }));
+        this.iconPreviews[set.id] = icons;
+        delete this.iconPreviewErrors[set.id];
+        return icons;
+      })();
+      this.iconPreviewRequests[set.id] = request;
+      try { return await request; }
+      catch (error) { this.iconPreviewErrors[set.id] = true; throw error; }
+      finally { delete this.iconPreviewRequests[set.id]; }
     },
     iconURL(set, name) {
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(set || '') || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name || '')) return '';
+      if (this.iconSets.some(item => item.id === set && item.bundled)) return `/icon-sets/${set}/${name}.svg`;
       return `/api/icon-sets/${set}/icons/${name}`;
     },
     iconStyle(set, name) {
@@ -240,17 +214,17 @@ function studio() {
     async previewSet(set) {
       this.busyIconPreview = true;
       try {
-        const result = this.iconPreviews[set.id] ? {icons:this.iconPreviews[set.id]} : await this.request('/api/icon-sets/' + encodeURIComponent(set.id) + '/preview', {signal:AbortSignal.timeout(18000)});
-        this.iconPreviews[set.id] = result.icons;
-        delete this.iconPreviewErrors[set.id];
+        const icons = await this.ensureIconPreview(set);
         this.previewIconSet = set.id;
-        this.previewIcons = result.icons;
-      } catch (error) { this.notify(error.name === 'TimeoutError' ? 'Anteprima non disponibile: riprova.' : error.message); }
+        this.previewIcons = icons;
+      } catch (_) { this.notify('Anteprima non disponibile. Controlla la connessione e riprova.'); }
       finally { this.busyIconPreview = false; }
     },
     async prepareIcons() {
       if (!this.previewIconSet) return;
       const id = this.previewIconSet;
+      const set = this.iconSets.find(item => item.id === id);
+      if (set?.bundled) { this.themeConfig.iconSet = id; this.notify('Set incluso nel pacchetto.'); return; }
       this.busyIconDownload = true;
       try {
         const result = await this.request('/api/icon-sets/' + encodeURIComponent(id) + '/prepare', {method:'POST', signal:AbortSignal.timeout(30000)});

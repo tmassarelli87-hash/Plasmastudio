@@ -233,22 +233,6 @@ func SearchTerms(ctx context.Context, prompt string) (string, error) {
 	return query, nil
 }
 
-func IconSearchTerms(ctx context.Context, prompt string, theme models.ThemeConfig) (string, error) {
-	var result struct {
-		Query string `json:"query"`
-	}
-	colors := fmt.Sprintf("background %s, surface %s, foreground %s, accent %s, muted %s; panel %s, opacity %d, radius %d", theme.Background, theme.Surface, theme.Foreground, theme.Accent, theme.Muted, theme.PanelPosition, theme.Opacity, theme.Radius)
-	err := complete(ctx, "Choose one or two English style terms for a desktop icon collection from: outline, rounded, filled, sharp, thin, bold, duotone. Interpret glass or glassmorphism as an interface style, never as drinking glasses or other objects. Return only a JSON object with the field query.", prompt+"\nSettings: "+colors, nil, &result)
-	if err != nil {
-		return "", err
-	}
-	query := strings.TrimSpace(result.Query)
-	if len(query) == 0 || len(query) > 160 {
-		return "", fmt.Errorf("invalid icon search query")
-	}
-	return query, nil
-}
-
 type IconRecommendation struct {
 	icons.Set
 	Reason string `json:"reason"`

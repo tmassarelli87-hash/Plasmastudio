@@ -12,15 +12,16 @@ type Set struct {
 	Description  string            `json:"description"`
 	License      string            `json:"license"`
 	Source       string            `json:"source"`
-	Preview      string            `json:"preview,omitempty"`
 	Provider     string            `json:"provider,omitempty"`
 	PreviewIcons map[string]string `json:"previewIcons,omitempty"`
+	Keywords     string            `json:"keywords,omitempty"`
+	Bundled      bool              `json:"bundled,omitempty"`
 }
 
 var sets = []Set{
-	{ID: "mdi", Name: "Material Design", Description: "Forme piene e riconoscibili", License: "Apache-2.0", Source: "https://icon-sets.iconify.design/mdi/"},
-	{ID: "tabler", Name: "Tabler", Description: "Linee pulite e geometriche", License: "MIT", Source: "https://icon-sets.iconify.design/tabler/"},
-	{ID: "ph", Name: "Phosphor", Description: "Forme morbide e versatili", License: "MIT", Source: "https://icon-sets.iconify.design/ph/"},
+	{ID: "mdi", Name: "Material Design", Description: "Forme piene e riconoscibili", License: "Apache-2.0", Source: "https://pictogrammers.com/library/mdi/", Provider: "Incluso", Keywords: "filled solid pieno material", Bundled: true},
+	{ID: "tabler", Name: "Tabler", Description: "Linee pulite e geometriche", License: "MIT", Source: "https://tabler.io/icons", Provider: "Incluso", Keywords: "outline line lineare minimal geometrico", Bundled: true},
+	{ID: "ph", Name: "Phosphor", Description: "Forme morbide e versatili", License: "MIT", Source: "https://phosphoricons.com/", Provider: "Incluso", Keywords: "outline line rounded morbido", Bundled: true},
 }
 
 func All() []Set { return append([]Set(nil), sets...) }

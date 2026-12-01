@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -17,6 +16,36 @@ type alternative struct {
 	icons      map[string]string
 	github     bool
 	author     string
+}
+
+func init() {
+	for id, keywords := range map[string]string{
+		"lucide-direct":    "outline line minimal lineare",
+		"bootstrap-direct": "outline line geometric geometrico",
+		"awesome-direct":   "filled solid pieno",
+		"heroicons-github": "outline line rounded morbido",
+	} {
+		source := alternatives[id]
+		source.set.Keywords = keywords
+		alternatives[id] = source
+	}
+	bootstrap := alternatives["bootstrap-direct"]
+	bootstrap.set = Set{ID: "bootstrap-filled", Name: "Bootstrap Icons Filled", Description: "Forme geometriche piene", License: "MIT", Source: "https://icons.getbootstrap.com/", Provider: "jsDelivr", Keywords: "filled solid pieno geometrico"}
+	bootstrap.icons = map[string]string{"folder": "folder-fill", "home": "house-fill", "browser": "globe", "terminal": "terminal-fill", "menu": "grid-fill", "document": "file-text-fill", "image": "image-fill", "download": "download", "settings": "gear-fill", "disk": "device-hdd-fill", "trash": "trash-fill"}
+	alternatives[bootstrap.set.ID] = bootstrap
+	hero := alternatives["heroicons-github"]
+	hero.set = Set{ID: "heroicons-solid", Name: "Heroicons Solid", Description: "Forme morbide e piene", License: "MIT", Source: "https://heroicons.com/", Provider: "GitHub", Keywords: "filled solid pieno rounded morbido"}
+	hero.indexURL = "https://api.github.com/repos/tailwindlabs/heroicons/contents/optimized/24/solid?ref=v2.2.0"
+	hero.rootURL = "https://raw.githubusercontent.com/tailwindlabs/heroicons/v2.2.0/optimized/24/solid/"
+	alternatives[hero.set.ID] = hero
+}
+
+func Catalog() []Set {
+	result := All()
+	for _, id := range []string{"lucide-direct", "bootstrap-direct", "bootstrap-filled", "heroicons-github", "heroicons-solid", "awesome-direct"} {
+		result = append(result, alternatives[id].set)
+	}
+	return result
 }
 
 var alternatives = map[string]alternative{
@@ -88,27 +117,6 @@ func discoverAlternative(ctx context.Context, source alternative) (Set, error) {
 	return set, nil
 }
 
-func searchAlternatives(ctx context.Context) []Set {
-	order := []string{"lucide-direct", "bootstrap-direct", "heroicons-github", "awesome-direct"}
-	results := make([]Set, len(order))
-	var workers sync.WaitGroup
-	for index, id := range order {
-		workers.Add(1)
-		go func(index int, source alternative) {
-			defer workers.Done()
-			results[index], _ = discoverAlternative(ctx, source)
-		}(index, alternatives[id])
-	}
-	workers.Wait()
-	var found []Set
-	for _, result := range results {
-		if result.ID != "" {
-			found = append(found, result)
-		}
-	}
-	return found
-}
-
 func alternativeDetails(ctx context.Context, id string) (Set, map[string]string, error) {
 	source, ok := alternatives[id]
 	if !ok {
@@ -134,14 +142,12 @@ func alternativeURL(id, name string) (string, bool) {
 	return "", false
 }
 
-func isAlternative(id string) bool { _, ok := alternatives[id]; return ok }
-
 func alternativeMatches(set Set, query string) bool {
-	text := strings.ToLower(set.Name + " " + set.Description + " " + set.Provider)
-	for _, word := range strings.Fields(DesktopSearchWords(query)) {
-		if strings.Contains(text, word) {
-			return true
+	text := strings.ToLower(set.ID + " " + set.Name + " " + set.Description + " " + set.Provider + " " + set.Keywords + " " + set.License)
+	for _, word := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(text, word) {
+			return false
 		}
 	}
-	return false
+	return true
 }

@@ -36,7 +36,7 @@ func main() {
 	mux.HandleFunc("POST /api/suggest", suggest)
 	mux.HandleFunc("POST /api/palettes", suggestPalettes)
 	mux.HandleFunc("POST /api/references", findReferences)
-	mux.HandleFunc("GET /api/icon-sets", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, icons.All()) })
+	mux.HandleFunc("GET /api/icon-sets", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, icons.Catalog()) })
 	mux.HandleFunc("POST /api/icon-sets/recommendations", recommendIcons)
 	mux.HandleFunc("POST /api/icon-sets/search", searchIconSets)
 	mux.HandleFunc("GET /api/icon-sets/{id}/preview", previewIconSet)
@@ -225,29 +225,20 @@ func searchIconSets(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 24*time.Second)
 	defer cancel()
-	query := request.Prompt
+	query := ""
 	if request.Query != nil {
 		query = strings.TrimSpace(*request.Query)
 		if len(query) == 0 || len(query) > 160 {
 			fail(w, http.StatusBadRequest, "Enter search terms of up to 160 characters")
 			return
 		}
-	} else if ai.AvailableFor(ctx) {
-		aiContext, stop := context.WithTimeout(ctx, 10*time.Second)
-		if terms, err := ai.IconSearchTerms(aiContext, request.Prompt, request.Theme); err == nil {
-			query = terms
-		}
-		stop()
-	}
-	if len(query) > 160 {
-		query = query[:160]
 	}
 	result, err := icons.Search(ctx, query)
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"query": query, "effectiveQuery": icons.DesktopSearchWords(query), "sets": result})
+	writeJSON(w, http.StatusOK, map[string]any{"query": query, "sets": result})
 }
 
 func previewIconSet(w http.ResponseWriter, r *http.Request) {
