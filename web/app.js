@@ -5,6 +5,7 @@ function studio() {
     wallpaperSource: 'gradient', wallpaperReferenceURL: '', choosingReference: false, serverAIAvailable: false, aiProvider: 'google', aiKey: '', busyAI: false, busySearch: false, busyDownload: false,
     palettes: [], originalPalette: null, selectedPalette: -1, busyPalettes: false,
     iconSets: [], busyIconPreview: false, busyIconDownload: false, iconQuery: '', iconError: '', previewIconSet: '', previewIcons: {}, iconPreviews: {}, iconPreviewErrors: {}, iconPreviewRequests: {},
+    localIconURLs: {},
     kdeIcons: [], kdeQuery: '', kdeActiveQuery: '', kdePage: 0, kdeHasMore: false, kdeError: '', kdeLoading: false, kdeSuggesting: false, kdeSelected: null,
     dragging: false, panelLayout: 'classic', windowMood: 'flat', lightMode: false, detailsOpen: true, editorCollapsed: false, navExpanded: {inspiration:true, details:true, export:true},
     modalOpen: false, message: '', toastTimer: null, time: '', date: '',
@@ -209,6 +210,7 @@ function studio() {
         this.kdePage = result.page;
         this.kdeHasMore = result.hasMore;
         this.kdeActiveQuery = query;
+        this.$nextTick(() => lucide.createIcons());
       } catch (error) {
         this.kdeError = error.name === 'TimeoutError' ? 'KDE Store non risponde. Riprova.' : error.message;
       } finally { this.kdeLoading = false; }
@@ -224,6 +226,65 @@ function studio() {
       } catch (error) { this.kdeError = error.message; }
       finally { this.kdeSuggesting = false; }
       if (!this.kdeError) await this.searchKDEIcons();
+    },
+    async previewLocalIcons(files) {
+      if (!files?.length) return;
+      this.busyIconPreview = true;
+      try {
+        const all = Array.from(files);
+        const indexes = all.filter(file => file.webkitRelativePath.split('/').pop() === 'index.theme');
+        if (indexes.length !== 1) throw new Error('Scegli una cartella contenente un solo file index.theme.');
+        const index = indexes[0];
+        if (index.size > 256 * 1024) throw new Error('Il file index.theme è troppo grande.');
+        const text = await index.text();
+        const lines = text.split(/\r?\n/);
+        const start = lines.findIndex(line => /^\s*\[Icon Theme\]\s*$/.test(line));
+        if (start < 0) throw new Error('Il file index.theme non contiene la sezione Icon Theme.');
+        const directories = [];
+        for (const line of lines.slice(start + 1)) {
+          if (/^\s*\[/.test(line)) break;
+          const match = line.match(/^\s*(?:Directories|ScaledDirectories)\s*=\s*(.*)$/);
+          if (match) directories.push(...match[1].split(',').map(value => value.trim()).filter(Boolean));
+        }
+        if (!directories.length || directories.some(dir => dir.startsWith('/') || dir.split('/').some(part => !part || part === '.' || part === '..'))) {
+          throw new Error('Le cartelle delle icone in index.theme non sono valide.');
+        }
+        const root = index.webkitRelativePath.slice(0, -'index.theme'.length);
+        const allowed = new Set(directories.map(dir => root + dir));
+        const candidates = {
+          folder:['folder'], home:['user-home','folder-home'], browser:['internet-web-browser','firefox','web-browser'],
+          terminal:['utilities-terminal','org.kde.konsole','terminal'], menu:['view-applications','start-here','applications-system']
+        };
+        const selected = {};
+        for (const [key, names] of Object.entries(candidates)) {
+          const matches = all.filter(file => {
+            const path = file.webkitRelativePath;
+            const slash = path.lastIndexOf('/');
+            if (!allowed.has(path.slice(0, slash)) || file.size > 4 * 1024 * 1024) return false;
+            return names.some(name => ['svg','png'].some(ext => path.slice(slash + 1) === name + '.' + ext));
+          });
+          matches.sort((a, b) => {
+            const score = file => {
+              const name = file.webkitRelativePath.split('/').pop();
+              const priority = names.findIndex(candidate => name === candidate + '.svg' || name === candidate + '.png');
+              return priority * 100 + (file.webkitRelativePath.includes('/scalable/') ? 0 : 10) + (name.endsWith('.svg') ? 0 : 1);
+            };
+            return score(a) - score(b) || a.webkitRelativePath.localeCompare(b.webkitRelativePath);
+          });
+          if (matches.length) selected[key] = matches[0];
+        }
+        if (!Object.keys(selected).length) throw new Error('Nessuna icona desktop compatibile trovata nelle cartelle del tema.');
+        for (const url of Object.values(this.localIconURLs)) URL.revokeObjectURL(url);
+        this.localIconURLs = Object.fromEntries(Object.entries(selected).map(([key, file]) => [key, URL.createObjectURL(file)]));
+        const names = Object.fromEntries(Object.keys(selected).map(key => [key, key]));
+        const label = root.split('/').filter(Boolean).pop() || 'Tema locale';
+        this.iconSets = this.iconSets.filter(set => set.id !== 'local-preview');
+        this.iconSets.unshift({id:'local-preview', name:label, description:'Anteprima della cartella locale', provider:'Locale', license:'', local:true});
+        this.iconPreviews['local-preview'] = names;
+        this.previewIconSet = 'local-preview';
+        this.previewIcons = names;
+      } catch (error) { this.notify(error.message); }
+      finally { this.busyIconPreview = false; if (this.$refs?.localIcons) this.$refs.localIcons.value = ''; }
     },
     async loadIconPreviews() {
       const queue = this.iconSets.filter(set => !this.iconPreviews[set.id] && !this.iconPreviewErrors[set.id]);
@@ -255,6 +316,7 @@ function studio() {
       finally { delete this.iconPreviewRequests[set.id]; }
     },
     iconURL(set, name) {
+      if (set === 'local-preview') return this.localIconURLs[name] || '';
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(set || '') || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name || '')) return '';
       if (this.iconSets.some(item => item.id === set && item.bundled)) return `/icon-sets/${set}/${name}.svg`;
       return `/api/icon-sets/${set}/icons/${name}`;
@@ -263,6 +325,7 @@ function studio() {
       const path = this.iconURL(set, name);
       if (!path) return {};
       const url = `url('${path}')`;
+      if (set === 'local-preview') return {backgroundImage:url, backgroundColor:'transparent'};
       return {maskImage:url, webkitMaskImage:url, backgroundColor:this.themeConfig.accent};
     },
     async previewSet(set) {
@@ -278,6 +341,7 @@ function studio() {
       if (!this.previewIconSet) return;
       const id = this.previewIconSet;
       const set = this.iconSets.find(item => item.id === id);
+      if (set?.local) { this.notify('La cartella è disponibile solo per l’anteprima.'); return; }
       if (set?.bundled) { this.themeConfig.iconSet = id; this.notify('Set incluso nel pacchetto.'); return; }
       this.busyIconDownload = true;
       try {

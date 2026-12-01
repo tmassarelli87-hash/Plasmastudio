@@ -38,6 +38,8 @@ La rifinitura offre un catalogo di raccolte filtrabile per nome o stile, con ant
 
 La sezione KDE Store mostra le anteprime pubblicate dagli autori e cerca i temi per nome; il pulsante AI può suggerire un termine di ricerca a partire dalla descrizione del tema. Aprire la pagina del tema per scaricarlo e installarlo personalmente nelle impostazioni di Plasma, verificando le condizioni dell'autore. I temi KDE Store non sono inclusi nell'archivio generato e non è disponibile l'importazione tramite link.
 
+È possibile vedere nel browser un'anteprima parziale di una cartella di icone locale: selezionare la cartella che contiene un solo `index.theme`. Vengono cercate le icone desktop SVG e PNG nelle directory dichiarate; le icone non trovate possono essere sostituite nell'anteprima. La cartella non viene caricata sul server né inclusa nel pacchetto.
+
 ## Installazione del tema
 
 Scaricare ed estrarre il `.tar.gz`, quindi eseguire `./install.sh` dalla cartella estratta. Lo script installa i file nell'account corrente usando `XDG_DATA_HOME` (oppure `~/.local/share`) e, quando disponibili, invoca gli strumenti Plasma 6 per applicare tema globale, schema colori e sfondo. Il layout del pannello e l'icona Kickoff selezionata vengono inclusi nel pacchetto globale; Plasma può richiedere il ripristino esplicito del layout per applicarli a un desktop esistente. Se necessario, selezionare stile Plasma e decorazione finestra nelle Impostazioni di sistema. L'anteprima usa lo stesso sfondo predefinito del pacchetto, ma resta indicativa: non è un'istanza Plasma reale e dock, pannello laterale ed effetti finestra sono simulati. Le applicazioni che disegnano le proprie decorazioni possono ignorare Aurorae.
@@ -46,6 +48,7 @@ Scaricare ed estrarre il `.tar.gz`, quindi eseguire `./install.sh` dalla cartell
 
 ```sh
 CGO_ENABLED=0 go test ./...
+node --test tests/local-icon-preview.test.js
 ```
 
 Lo sfondo predefinito proviene da [Unsplash](https://unsplash.com/photos/a-body-of-water-surrounded-by-mountains-6anudmpILw4). Alpine.js, Lucide, Tailwind CSS e DM Sans sono distribuiti localmente nelle risorse frontend.
