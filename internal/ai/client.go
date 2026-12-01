@@ -20,9 +20,33 @@ type Image struct {
 }
 
 type config struct {
-	key   string
-	base  string
-	model string
+	key      string
+	base     string
+	model    string
+	provider string
+}
+
+type credentialsKey struct{}
+
+func WithCredentials(ctx context.Context, provider, key string) (context.Context, error) {
+	key = strings.TrimSpace(key)
+	if (provider != "google" && provider != "claude") || key == "" || len(key) > 4096 || strings.ContainsAny(key, "\r\n") {
+		return ctx, fmt.Errorf("invalid AI provider or API key")
+	}
+	settings := config{key: key, provider: provider}
+	if provider == "google" {
+		settings.base, settings.model = "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.1-flash-lite"
+	} else {
+		settings.base, settings.model = "https://api.anthropic.com/v1", "claude-sonnet-4-5"
+	}
+	return context.WithValue(ctx, credentialsKey{}, settings), nil
+}
+
+func AvailableFor(ctx context.Context) bool {
+	if _, ok := ctx.Value(credentialsKey{}).(config); ok {
+		return true
+	}
+	return Available()
 }
 
 func loadConfig() (config, error) {
@@ -59,9 +83,13 @@ func Available() bool {
 }
 
 func complete(ctx context.Context, instruction, prompt string, images []Image, result any) error {
-	settings, err := loadConfig()
-	if err != nil {
-		return fmt.Errorf("configure AI: %w", err)
+	settings, ok := ctx.Value(credentialsKey{}).(config)
+	if !ok {
+		var err error
+		settings, err = loadConfig()
+		if err != nil {
+			return fmt.Errorf("configure AI: %w", err)
+		}
 	}
 	content := []map[string]any{{"type": "text", "text": prompt}}
 	for _, image := range images {
@@ -74,15 +102,33 @@ func complete(ctx context.Context, instruction, prompt string, images []Image, r
 			map[string]any{"role": "user", "content": content},
 		},
 	}
+	endpoint := "/chat/completions"
+	if settings.provider == "claude" {
+		content = []map[string]any{{"type": "text", "text": prompt}}
+		for _, image := range images {
+			parts := strings.SplitN(image.DataURL, ";base64,", 2)
+			if len(parts) != 2 || !strings.HasPrefix(parts[0], "data:image/") {
+				return fmt.Errorf("invalid AI image")
+			}
+			content = append(content, map[string]any{"type": "image", "source": map[string]string{"type": "base64", "media_type": strings.TrimPrefix(parts[0], "data:"), "data": parts[1]}})
+		}
+		body = map[string]any{"model": settings.model, "max_tokens": 2048, "system": instruction + " Return only JSON, without Markdown fences.", "messages": []any{map[string]any{"role": "user", "content": content}}}
+		endpoint = "/messages"
+	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("encode AI request: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.base+"/chat/completions", bytes.NewReader(encoded))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.base+endpoint, bytes.NewReader(encoded))
 	if err != nil {
 		return fmt.Errorf("create AI request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+settings.key)
+	if settings.provider == "claude" {
+		req.Header.Set("x-api-key", settings.key)
+		req.Header.Set("anthropic-version", "2023-06-01")
+	} else {
+		req.Header.Set("Authorization", "Bearer "+settings.key)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	client := &http.Client{Timeout: 45 * time.Second}
 	resp, err := client.Do(req)
@@ -99,14 +145,28 @@ func complete(ctx context.Context, instruction, prompt string, images []Image, r
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&response); err != nil {
 		return fmt.Errorf("decode AI response: %w", err)
 	}
-	if len(response.Choices) == 0 {
-		return fmt.Errorf("AI response contained no choices")
+	answer := ""
+	if settings.provider == "claude" {
+		for _, block := range response.Content {
+			if block.Type == "text" {
+				answer += block.Text
+			}
+		}
+	} else if len(response.Choices) > 0 {
+		answer = response.Choices[0].Message.Content
 	}
-	decoder := json.NewDecoder(strings.NewReader(response.Choices[0].Message.Content))
+	if answer == "" {
+		return fmt.Errorf("AI response contained no text")
+	}
+	decoder := json.NewDecoder(strings.NewReader(answer))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(result); err != nil {
 		return fmt.Errorf("decode AI result: %w", err)

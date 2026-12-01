@@ -64,10 +64,17 @@ func TestBuildAndInstall(t *testing.T) {
 	if !strings.Contains(string(entries["solstice/color-schemes/solstice.colors"]), "BackgroundNormal=21,26,30") {
 		t.Error("incorrect KDE RGB color")
 	}
+	for _, button := range []string{"close", "minimize", "maximize", "restore"} {
+		for _, state := range []string{"active-center", "inactive-center", "hover-center", "pressed-center"} {
+			if !strings.Contains(string(entries["solstice/aurorae/solstice/"+button+".svg"]), `id="`+state+`"`) {
+				t.Errorf("%s button missing %s", button, state)
+			}
+		}
+	}
 	if !strings.Contains(string(entries["solstice/icons/solstice-icons/scalable/places/folder.svg"]), theme.Accent) {
 		t.Error("icon does not use theme accent")
 	}
-	if !strings.Contains(string(entries["solstice/icons/solstice-icons/index.theme"]), "Inherits=breeze,hicolor") {
+	if !strings.Contains(string(entries["solstice/icons/solstice-icons/index.theme"]), "Inherits=breeze-dark,breeze,hicolor") {
 		t.Error("icon theme does not specify a fallback")
 	}
 	if !strings.Contains(string(entries["solstice/look-and-feel/solstice/contents/layouts/org.kde.plasma.desktop-layout.js"]), `launcher.writeConfig("icon", "system-search")`) {
@@ -143,6 +150,64 @@ func TestAllIconSetsBuild(t *testing.T) {
 		theme.IconSet = id
 		if _, err := Build(context.Background(), theme); err != nil {
 			t.Errorf("build icon set %s: %v", id, err)
+		}
+	}
+}
+
+func TestFallbackValidation(t *testing.T) {
+	for _, fallback := range []string{"", "breeze", "breeze-dark"} {
+		theme := models.DefaultTheme()
+		theme.IconFallback = fallback
+		if err := theme.Validate(); err != nil {
+			t.Errorf("valid fallback %q: %v", fallback, err)
+		}
+	}
+	theme := models.DefaultTheme()
+	theme.IconFallback = "breeze\nhacked"
+	if err := theme.Validate(); err == nil {
+		t.Fatal("accepted invalid fallback")
+	}
+}
+
+func TestFallbackSelection(t *testing.T) {
+	for _, test := range []struct{ background, fallback, expected string }{
+		{"#ffffff", "", "Inherits=breeze,hicolor"},
+		{"#000000", "", "Inherits=breeze-dark,breeze,hicolor"},
+		{"#ffffff", "breeze-dark", "Inherits=breeze-dark,breeze,hicolor"},
+		{"#000000", "breeze", "Inherits=breeze,hicolor"},
+	} {
+		theme := models.DefaultTheme()
+		theme.IconSet, theme.Background, theme.IconFallback = "mdi", test.background, test.fallback
+		archive, err := Build(context.Background(), theme)
+		if err != nil {
+			t.Fatal(err)
+		}
+		compressed, err := gzip.NewReader(bytes.NewReader(archive))
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader := tar.NewReader(compressed)
+		found := false
+		for {
+			header, err := reader.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasSuffix(header.Name, "/index.theme") {
+				content, err := io.ReadAll(reader)
+				if err != nil {
+					t.Fatal(err)
+				}
+				found = strings.Contains(string(content), test.expected)
+				break
+			}
+		}
+		_ = compressed.Close()
+		if !found {
+			t.Errorf("background %s, fallback %s: missing %s", test.background, test.fallback, test.expected)
 		}
 	}
 }

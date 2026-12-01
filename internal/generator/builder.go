@@ -23,7 +23,9 @@ import (
 
 type templateData struct {
 	models.ThemeConfig
-	WallpaperExt string
+	WallpaperExt  string
+	FallbackIcons string
+	ButtonShape   string
 }
 
 func Build(ctx context.Context, theme models.ThemeConfig) ([]byte, error) {
@@ -31,6 +33,16 @@ func Build(ctx context.Context, theme models.ThemeConfig) ([]byte, error) {
 		return nil, fmt.Errorf("validate theme: %w", err)
 	}
 	data := templateData{ThemeConfig: theme, WallpaperExt: "jpg"}
+	data.FallbackIcons = theme.IconFallback
+	if data.FallbackIcons == "" {
+		red, _ := strconv.ParseUint(theme.Background[1:3], 16, 8)
+		green, _ := strconv.ParseUint(theme.Background[3:5], 16, 8)
+		blue, _ := strconv.ParseUint(theme.Background[5:7], 16, 8)
+		data.FallbackIcons = "breeze"
+		if 299*red+587*green+114*blue < 128000 {
+			data.FallbackIcons = "breeze-dark"
+		}
+	}
 	var wallpaper []byte
 	if theme.WallpaperURL != "" {
 		var err error
@@ -54,6 +66,10 @@ func Build(ctx context.Context, theme models.ThemeConfig) ([]byte, error) {
 		"aurorae/" + theme.Name + "/metadata.json":                                           "aurorae-metadata.json.tmpl",
 		"aurorae/" + theme.Name + "/" + theme.Name + "rc":                                    "auroraerc.tmpl",
 		"aurorae/" + theme.Name + "/decoration.svg":                                          "decoration.svg.tmpl",
+		"aurorae/" + theme.Name + "/close.svg":                                               "close.svg.tmpl",
+		"aurorae/" + theme.Name + "/minimize.svg":                                            "close.svg.tmpl",
+		"aurorae/" + theme.Name + "/maximize.svg":                                            "close.svg.tmpl",
+		"aurorae/" + theme.Name + "/restore.svg":                                             "close.svg.tmpl",
 		"desktoptheme/" + theme.Name + "/metadata.json":                                      "style-metadata.json.tmpl",
 		"desktoptheme/" + theme.Name + "/colors":                                             "colors.tmpl",
 		"desktoptheme/" + theme.Name + "/widgets/panel-background.svg":                       "panel.svg.tmpl",
@@ -86,6 +102,16 @@ func Build(ctx context.Context, theme models.ThemeConfig) ([]byte, error) {
 		return err
 	}
 	for destination, source := range files {
+		switch path.Base(destination) {
+		case "close.svg":
+			data.ButtonShape = "M8 8l8 8m0-8l-8 8"
+		case "minimize.svg":
+			data.ButtonShape = "M7 14h10"
+		case "maximize.svg":
+			data.ButtonShape = "M7 7h10v10H7z"
+		case "restore.svg":
+			data.ButtonShape = "M8 10h8v8H8z M10 7h8v8"
+		}
 		raw, err := assets.Files.ReadFile("templates/kde6/" + source)
 		if err != nil {
 			return nil, fmt.Errorf("read template %s: %w", source, err)

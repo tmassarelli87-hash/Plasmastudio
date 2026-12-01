@@ -1,7 +1,7 @@
 [Icon Theme]
 Name={{.Name}} Icons
 Comment=Created with Plasma Theme Studio
-Inherits=breeze,hicolor
+Inherits={{.FallbackIcons}},{{if ne .FallbackIcons "breeze"}}breeze,{{end}}hicolor
 Directories=scalable/places,scalable/apps,scalable/devices,scalable/mimetypes
 
 [scalable/places]

@@ -24,6 +24,7 @@ type ThemeConfig struct {
 	PanelPosition string `json:"panelPosition"`
 	WallpaperURL  string `json:"wallpaperUrl"`
 	IconSet       string `json:"iconSet,omitempty"`
+	IconFallback  string `json:"iconFallback,omitempty"`
 	MenuIcon      string `json:"menuIcon,omitempty"`
 }
 
@@ -53,6 +54,9 @@ func (theme ThemeConfig) Validate() error {
 		if !icons.ValidID(theme.IconSet) {
 			return fmt.Errorf("unsupported icon set")
 		}
+	}
+	if theme.IconFallback != "" && theme.IconFallback != "breeze" && theme.IconFallback != "breeze-dark" {
+		return fmt.Errorf("unsupported fallback icon theme")
 	}
 	switch theme.MenuIcon {
 	case "", "start-here-kde-symbolic", "view-applications", "system-search", "user-home", "preferences-system":

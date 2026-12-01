@@ -2,7 +2,7 @@ function studio() {
   return {
     themeConfig: {name:'solstice',displayName:'Solstice',background:'#151a1e',foreground:'#f4f3ec',accent:'#d8f36a',surface:'#252d30',muted:'#a4b0ab',opacity:90,radius:12,panelPosition:'bottom',wallpaperUrl:'',iconSet:'',menuIcon:''},
     step: 1, highestStep: 1, prompt: '', image: null, imagePreview: '', wallpapers: [], wallpaperQuery: '',
-    wallpaperSource: 'gradient', wallpaperReferenceURL: '', choosingReference: false, aiAvailable: false, busyAI: false, busySearch: false, busyDownload: false,
+    wallpaperSource: 'gradient', wallpaperReferenceURL: '', choosingReference: false, serverAIAvailable: false, aiProvider: 'google', aiKey: '', busyAI: false, busySearch: false, busyDownload: false,
     palettes: [], originalPalette: null, selectedPalette: -1, busyPalettes: false,
     iconSets: [], busyIcons: false, busyIconPreview: false, busyIconDownload: false, iconSuggestionSignature: '', iconQuery: '', iconEffectiveQuery: '', iconError: '', previewIconSet: '', previewIcons: {}, iconPreviews: {}, iconPreviewErrors: {}, iconPreviewVersion: 0, iconObserver: null,
     dragging: false, panelLayout: 'classic', windowMood: 'flat', lightMode: false, detailsOpen: true, editorCollapsed: false, navExpanded: {inspiration:true, details:true, export:true},
@@ -15,8 +15,9 @@ function studio() {
       setInterval(() => this.updateClock(), 1000);
       try {
         const status = await this.request('/api/status');
-        this.aiAvailable = status.aiAvailable;
+        this.serverAIAvailable = status.aiAvailable;
         this.themeConfig = status.defaultTheme;
+        this.themeConfig.iconFallback = this.themeConfig.iconFallback || '';
         this.panelLayout = this.themeConfig.panelPosition === 'top' ? 'top' : 'classic';
       } catch (error) { this.notify(error.message); }
       try { this.iconSets = await this.request('/api/icon-sets'); } catch (error) { this.notify(error.message); }
@@ -32,8 +33,14 @@ function studio() {
       clearTimeout(this.toastTimer);
       this.toastTimer = setTimeout(() => { this.message = ''; }, 6000);
     },
+    get aiAvailable() { return this.serverAIAvailable || !!this.aiKey.trim(); },
     async request(url, options = {}) {
-      const response = await fetch(url, options);
+      const headers = new Headers(options.headers || {});
+      if (this.aiKey.trim() && ['/api/suggest', '/api/palettes', '/api/references', '/api/icon-sets/search'].includes(url)) {
+        headers.set('X-AI-Provider', this.aiProvider);
+        headers.set('X-AI-Key', this.aiKey.trim());
+      }
+      const response = await fetch(url, {...options, headers});
       if (!response.ok) {
         let detail;
         try { detail = await response.json(); } catch (_) {}
@@ -91,7 +98,7 @@ function studio() {
     },
     async suggest(skipReference = false) {
       if (!this.prompt.trim() && !this.image) { this.notify('Descrivi il tema o aggiungi un’immagine di riferimento.'); return; }
-      if (!this.aiAvailable) { this.notify('Configura GOOGLE_API_KEY o OPENAI_API_KEY sul server per usare l’assistente AI.'); return; }
+      if (!this.aiAvailable) { this.notify('Inserisci una chiave API o configura l’assistente sul server.'); return; }
       this.busyAI = true;
       try {
         if (!skipReference && !this.image && !this.wallpaperReferenceURL) {
@@ -108,6 +115,7 @@ function studio() {
         const selectedWallpaper = this.themeConfig.wallpaperUrl;
         const proposal = await this.request('/api/suggest', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(this.inspiration())});
         proposal.wallpaperUrl = selectedWallpaper;
+        proposal.iconFallback = this.themeConfig.iconFallback || '';
         this.themeConfig = proposal;
         this.palettes = [];
         this.originalPalette = null;
@@ -270,14 +278,14 @@ function studio() {
     },
     previewStyle() {
       const theme = this.themeConfig;
-      const image = this.wallpaperSource === 'wallhaven' ? theme.wallpaperUrl : this.wallpaperSource === 'image' ? this.imagePreview : '';
+      const image = this.wallpaperSource === 'wallhaven' ? theme.wallpaperUrl : '/assets/landscape.jpg';
       const icon = key => this.iconURL(this.previewIconSet, this.previewIcons[key]) || `/icon-sets/mdi/${key}.svg`;
       return {
         '--bg': theme.background, '--surface': theme.surface, '--fg': theme.foreground, '--accent': theme.accent,
         '--muted': theme.muted, '--radius': theme.radius + 'px', '--opacity': theme.opacity / 100,
         '--icon-folder': `url('${icon('folder')}')`, '--icon-home': `url('${icon('home')}')`,
         '--icon-terminal': `url('${icon('terminal')}')`, '--icon-browser': `url('${icon('browser')}')`,
-        '--wallpaper': image ? `url(${JSON.stringify(image)})` : `linear-gradient(135deg, ${theme.background} 0%, ${theme.surface} 48%, ${theme.accent} 170%)`
+        '--wallpaper': `url(${JSON.stringify(image)})`
       };
     },
     installCommand() {

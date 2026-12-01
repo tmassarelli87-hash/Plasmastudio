@@ -38,6 +38,50 @@ func TestSuggest(t *testing.T) {
 	}
 }
 
+func TestPersonalCredentialsAndClaude(t *testing.T) {
+	for _, provider := range []string{"google", "claude"} {
+		ctx, err := WithCredentials(context.Background(), provider, "personal-key")
+		if err != nil || !AvailableFor(ctx) {
+			t.Fatalf("provider %s: %v", provider, err)
+		}
+		settings := ctx.Value(credentialsKey{}).(config)
+		if settings.provider != provider || settings.key != "personal-key" {
+			t.Fatalf("unexpected credentials for %s", provider)
+		}
+	}
+	if _, err := WithCredentials(context.Background(), "other", "key"); err == nil {
+		t.Fatal("accepted unsupported provider")
+	}
+	if _, err := WithCredentials(context.Background(), "google", " "); err == nil {
+		t.Fatal("accepted empty key")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/messages" || r.Header.Get("x-api-key") != "personal-key" || r.Header.Get("anthropic-version") != "2023-06-01" || r.Header.Get("Authorization") != "" {
+			t.Error("incorrect Claude request headers or endpoint")
+		}
+		var body struct {
+			System   string `json:"system"`
+			Messages []struct {
+				Content []map[string]any `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body.System == "" || len(body.Messages) != 1 || len(body.Messages[0].Content) != 2 || body.Messages[0].Content[1]["type"] != "image" {
+			t.Error("incorrect Claude messages or image")
+		}
+		theme, _ := json.Marshal(models.DefaultTheme())
+		_ = json.NewEncoder(w).Encode(map[string]any{"content": []any{map[string]any{"type": "text", "text": string(theme)}}})
+	}))
+	defer server.Close()
+	ctx := context.WithValue(context.Background(), credentialsKey{}, config{key: "personal-key", provider: "claude", base: server.URL, model: "test"})
+	theme, err := Suggest(ctx, "desktop", []Image{{DataURL: "data:image/png;base64,abc"}})
+	if err != nil || theme.Name != "solstice" {
+		t.Fatalf("Claude suggestion: %v, %v", theme, err)
+	}
+}
+
 func TestGoogleKeyFile(t *testing.T) {
 	original, err := os.Getwd()
 	if err != nil {

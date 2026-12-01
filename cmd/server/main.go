@@ -45,9 +45,24 @@ func main() {
 	mux.HandleFunc("GET /api/wallpapers", searchWallpapers)
 	mux.HandleFunc("POST /api/generate", generate)
 	mux.Handle("/", http.FileServer(http.FS(web)))
-	server := &http.Server{Addr: address, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Addr: address, Handler: aiCredentials(mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Printf("listening on %s", address)
 	log.Fatal(server.ListenAndServe())
+}
+
+func aiCredentials(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		provider, key := r.Header.Get("X-AI-Provider"), r.Header.Get("X-AI-Key")
+		if provider != "" || key != "" {
+			ctx, err := ai.WithCredentials(r.Context(), provider, key)
+			if err != nil {
+				fail(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			r = r.WithContext(ctx)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
@@ -217,7 +232,7 @@ func searchIconSets(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "Enter search terms of up to 160 characters")
 			return
 		}
-	} else if ai.Available() {
+	} else if ai.AvailableFor(ctx) {
 		aiContext, stop := context.WithTimeout(ctx, 10*time.Second)
 		if terms, err := ai.IconSearchTerms(aiContext, request.Prompt, request.Theme); err == nil {
 			query = terms
